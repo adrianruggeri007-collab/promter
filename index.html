@@ -65,7 +65,7 @@
     <textarea id="script-input">Hola a todos, bienvenidos a este nuevo video. Hoy vamos a compartir tres claves prácticas que puedes aplicar desde hoy mismo.</textarea>
     <button class="main-btn btn-primary" onclick="saveScript()">Listo, abrir cámara</button>
   </div>
-  <script>
+    <script>
     const video = document.getElementById('camera'), scriptDisplay = document.getElementById('script-display'),
           prompterBox = document.getElementById('prompter-box'), prompterContainer = document.getElementById('prompter-container'),
           dragHandle = document.getElementById('drag-handle'), resizeHandle = document.getElementById('resize-handle'),
@@ -155,7 +155,7 @@
         btnRecord.textContent = '⏹ Detener';
         btnRecord.className = 'main-btn btn-stop';
         statusText.textContent = '🔴 Grabando...';
-        if (!isListening) startListening();
+        if (!isListening) setTimeout(startListening, 300);
       } else {
         mediaRecorder.stop();
         isRecording = false;
@@ -193,28 +193,58 @@
 
     function initSpeech() {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) { alert('Tu navegador no soporta voz.'); return false; }
+      if (!SR) { alert('Tu navegador no soporta reconocimiento de voz. Usa Google Chrome.'); return false; }
       recognition = new SR();
       recognition.lang = 'es-AR';
       recognition.continuous = true;
       recognition.interimResults = true;
-      recognition.onstart = () => { isListening = true; btnVoice.textContent = '⏸ Voz'; };
-      recognition.onresult = e => {
-        let txt = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) txt += e.results[i].transcript + ' ';
-        const spoken = txt.trim().split(/\s+/).map(normalize).filter(Boolean);
-        if (!spoken.length) return;
-        const last = spoken[spoken.length - 1];
-        for (let i = currentIndex; i < Math.min(currentIndex + 8, wordsArray.length); i++) {
-          if (wordsArray[i].clean === last && last.length > 1) { currentIndex = i + 1; highlight(); break; }
+      recognition.onstart = () => {
+        isListening = true;
+        btnVoice.textContent = '⏸ Voz';
+        if (!isRecording) statusText.textContent = '🎤 Escuchando voz...';
+      };
+      recognition.onerror = e => {
+        if (e.error !== 'no-speech' && e.error !== 'aborted') {
+          statusText.textContent = '⚠️ Voz: ' + e.error;
         }
       };
-      recognition.onend = () => { if (isListening) try { recognition.start(); } catch(e){} else btnVoice.textContent = '🎤 Voz'; };
+      recognition.onresult = e => {
+        let txt = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) txt += e.results[i][0].transcript + ' ';
+        const spokenWords = txt.trim().split(/\s+/).map(normalize).filter(Boolean);
+        if (!spokenWords.length) return;
+
+        for (const spoken of spokenWords) {
+          if (spoken.length < 2) continue;
+          for (let i = currentIndex; i < Math.min(currentIndex + 10, wordsArray.length); i++) {
+            if (wordsArray[i].clean === spoken) {
+              currentIndex = i + 1;
+              highlight();
+              break;
+            }
+          }
+        }
+      };
+      recognition.onend = () => {
+        if (isListening) {
+          setTimeout(() => { try { recognition.start(); } catch(e){} }, 150);
+        } else {
+          btnVoice.textContent = '🎤 Voz';
+          if (!isRecording && mediaStream) statusText.textContent = '🟢 Cámara lista';
+        }
+      };
       return true;
     }
 
-    function startListening() { if (!recognition && !initSpeech()) return; isListening = true; try { recognition.start(); } catch(e){} }
-    function stopListening() { isListening = false; if (recognition) try { recognition.stop(); } catch(e){} }
+    function startListening() {
+      if (!recognition && !initSpeech()) return;
+      isListening = true;
+      try { recognition.start(); } catch(e){}
+    }
+    function stopListening() {
+      isListening = false;
+      if (recognition) try { recognition.stop(); } catch(e){}
+    }
     function toggleListening() { isListening ? stopListening() : startListening(); }
     function saveScript() { loadScript(scriptInput.value); editorPanel.style.display = 'none'; startCamera(); }
     function openEditor() { if (isRecording) toggleRecording(); stopListening(); editorPanel.style.display = 'flex'; }
