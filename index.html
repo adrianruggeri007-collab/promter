@@ -27,6 +27,22 @@
     .btn-stop { background: #fff; color: #ff1744; border: 2px solid #ff1744 !important; }
     .btn-primary { background: #00e676; color: #000; }
     .btn-secondary { background: #eee; color: #000; }
+
+    #drag-handle {
+      position: sticky; top: -16px; margin: -16px -16px 8px -16px;
+      background: rgba(255, 255, 255, 0.18); color: rgba(255, 255, 255, 0.9);
+      text-align: center; font-size: 12px; padding: 6px; cursor: move;
+      touch-action: none; user-select: none; z-index: 5;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    #resize-handle {
+      position: fixed; width: 28px; height: 28px;
+      background: rgba(255, 235, 59, 0.85); border-radius: 50%;
+      cursor: nwse-resize; touch-action: none; z-index: 6;
+      display: flex; align-items: center; justify-content: center;
+      color: #000; font-size: 14px; font-weight: bold;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.6); user-select: none;
+    }
   </style>
 </head>
 <body>
@@ -41,7 +57,11 @@
 
   <video id="camera" autoplay playsinline muted></video>
 
-  <div id="prompter-container"><div id="script-display"></div></div>
+  <div id="prompter-container">
+    <div id="drag-handle">✥ Arrastrar marco</div>
+    <div id="script-display"></div>
+  </div>
+  <div id="resize-handle">↘</div>
 
   <div id="controls">
     <button id="btn-record" class="main-btn btn-rec" onclick="toggleRecording()">🔴 Grabar + Voz</button>
@@ -89,7 +109,6 @@
         alert('No se pudo abrir la cámara (' + err.name + '). Asegúrate de abrir la página desde un enlace HTTPS (como GitHub Pages) y permitir el acceso.');
       }
     }
-
     function toggleRecording() {
       if (!mediaStream) { startCamera(); return; }
       if (!isRecording) {
@@ -180,6 +199,75 @@
     function saveScript() { loadScript(scriptInput.value); editorPanel.style.display = 'none'; startCamera(); }
     function openEditor() { if (isRecording) toggleRecording(); stopListening(); editorPanel.style.display = 'flex'; }
     function resetScript() { currentIndex = 0; highlight(); prompterContainer.scrollTop = 0; }
+
+    const dragHandle = document.getElementById('drag-handle');
+    const resizeHandle = document.getElementById('resize-handle');
+    let actionMode = null, startX = 0, startY = 0, initLeft = 0, initTop = 0, initW = 0, initH = 0;
+
+    function syncResizeHandle() {
+      const rect = prompterContainer.getBoundingClientRect();
+      resizeHandle.style.left = (rect.right - 14) + 'px';
+      resizeHandle.style.top = (rect.bottom - 14) + 'px';
+      resizeHandle.style.display = editorPanel.style.display === 'none' ? 'flex' : 'none';
+    }
+
+    function getClientPos(e) {
+      return e.touches ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX, y: e.clientY };
+    }
+
+    function startAction(e, mode) {
+      e.preventDefault();
+      actionMode = mode;
+      const pos = getClientPos(e);
+      const rect = prompterContainer.getBoundingClientRect();
+      prompterContainer.style.right = 'auto';
+      prompterContainer.style.left = rect.left + 'px';
+      prompterContainer.style.top = rect.top + 'px';
+      prompterContainer.style.width = rect.width + 'px';
+      prompterContainer.style.height = rect.height + 'px';
+      startX = pos.x; startY = pos.y;
+      initLeft = rect.left; initTop = rect.top;
+      initW = rect.width; initH = rect.height;
+    }
+
+    function moveAction(e) {
+      if (!actionMode) return;
+      e.preventDefault();
+      const pos = getClientPos(e);
+      const dx = pos.x - startX;
+      const dy = pos.y - startY;
+      if (actionMode === 'drag') {
+        const newLeft = Math.max(0, Math.min(window.innerWidth - initW, initLeft + dx));
+        const newTop = Math.max(0, Math.min(window.innerHeight - initH, initTop + dy));
+        prompterContainer.style.left = newLeft + 'px';
+        prompterContainer.style.top = newTop + 'px';
+      } else if (actionMode === 'resize') {
+        const newW = Math.max(180, Math.min(window.innerWidth - initLeft, initW + dx));
+        const newH = Math.max(100, Math.min(window.innerHeight - initTop, initH + dy));
+        prompterContainer.style.width = newW + 'px';
+        prompterContainer.style.height = newH + 'px';
+      }
+      syncResizeHandle();
+    }
+
+    function endAction() { actionMode = null; }
+
+    dragHandle.addEventListener('mousedown', e => startAction(e, 'drag'));
+    dragHandle.addEventListener('touchstart', e => startAction(e, 'drag'), { passive: false });
+    resizeHandle.addEventListener('mousedown', e => startAction(e, 'resize'));
+    resizeHandle.addEventListener('touchstart', e => startAction(e, 'resize'), { passive: false });
+
+    window.addEventListener('mousemove', moveAction);
+    window.addEventListener('touchmove', moveAction, { passive: false });
+    window.addEventListener('mouseup', endAction);
+    window.addEventListener('touchend', endAction);
+    window.addEventListener('resize', syncResizeHandle);
+
+    const origSave = saveScript;
+    saveScript = function() { origSave(); syncResizeHandle(); };
+    const origOpen = openEditor;
+    openEditor = function() { origOpen(); syncResizeHandle(); };
+    syncResizeHandle();
   </script>
 </body>
 </html>
