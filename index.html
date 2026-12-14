@@ -8,17 +8,28 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body, html { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: sans-serif; }
     #camera { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; object-fit: cover; transform: scaleX(-1); z-index: 1; }
-    #prompter-container {
-      position: fixed; top: 50px; left: 4%; right: 4%; height: 38vh;
-      background: rgba(0, 0, 0, 0.45); border-radius: 16px; padding: 16px;
-      overflow-y: auto; z-index: 2; border: 1px solid rgba(255, 255, 255, 0.3);
+    #prompter-box {
+      position: fixed; top: 50px; left: 4%; width: 92%; height: 38vh; min-width: 220px; min-height: 120px;
+      background: rgba(0, 0, 0, 0.45); border-radius: 16px; z-index: 2; border: 1px solid rgba(255, 255, 255, 0.3);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    #drag-handle {
+      background: rgba(255, 255, 255, 0.15); color: rgba(255, 255, 255, 0.85); font-size: 12px;
+      text-align: center; padding: 6px; cursor: move; user-select: none; -webkit-user-select: none; touch-action: none;
+    }
+    #prompter-container { flex: 1; padding: 16px; overflow-y: auto; }
+    #resize-handle {
+      position: absolute; bottom: 0; right: 0; width: 28px; height: 28px; cursor: nwse-resize; touch-action: none;
+      display: flex; align-items: flex-end; justify-content: flex-end; padding: 4px; color: rgba(255, 255, 255, 0.85);
+      font-size: 14px; user-select: none; background: linear-gradient(135deg, transparent 50%, rgba(255,255,255,0.28) 50%);
     }
     #script-display { font-size: 26px; line-height: 1.45; color: #fff; text-shadow: 1px 1px 4px #000; padding-bottom: 24vh; }
     .word.read { color: rgba(255, 255, 255, 0.35); }
     .word.current { color: #ffeb3b; font-weight: bold; }
-    #top-bar { position: fixed; top: 10px; left: 4%; right: 4%; display: flex; justify-content: space-between; z-index: 4; }
+    #top-bar { position: fixed; top: 10px; left: 4%; right: 4%; display: flex; justify-content: space-between; z-index: 4; pointer-events: none; }
+    #top-bar > * { pointer-events: auto; }
     #status { background: rgba(0,0,0,0.75); color: #fff; padding: 6px 12px; border-radius: 20px; font-size: 13px; }
-    .btn-mini { background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #666; padding: 5px 10px; border-radius: 12px; font-weight: bold; }
+    .btn-mini { background: rgba(0,0,0,0.75); color: #fff; border: 1px solid #666; padding: 5px 10px; border-radius: 12px; font-weight: bold; cursor: pointer; }
     #editor-panel { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #121212; z-index: 10; display: flex; flex-direction: column; padding: 20px; justify-content: center; gap: 15px; }
     textarea { width: 100%; height: 50vh; background: #1e1e1e; color: #fff; border: 1px solid #444; border-radius: 12px; padding: 15px; font-size: 18px; }
     #controls { position: fixed; bottom: 24px; left: 0; right: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; z-index: 3; }
@@ -30,7 +41,6 @@
   </style>
 </head>
 <body>
-
   <div id="top-bar">
     <div id="status">Esperando guion...</div>
     <div>
@@ -38,36 +48,75 @@
       <button class="btn-mini" onclick="changeFont(2)">A+</button>
     </div>
   </div>
-
   <video id="camera" autoplay playsinline muted></video>
-
-  <div id="prompter-container"><div id="script-display"></div></div>
-
+  <div id="prompter-box">
+    <div id="drag-handle">⠿ MOVER GUION ⠿</div>
+    <div id="prompter-container"><div id="script-display"></div></div>
+    <div id="resize-handle">◢</div>
+  </div>
   <div id="controls">
     <button id="btn-record" class="main-btn btn-rec" onclick="toggleRecording()">🔴 Grabar + Voz</button>
     <button id="btn-voice" class="main-btn btn-primary" onclick="toggleListening()">🎤 Voz</button>
     <button class="main-btn btn-secondary" onclick="openEditor()">✏️ Guion</button>
     <button class="main-btn btn-secondary" onclick="resetScript()">↺</button>
   </div>
-
   <div id="editor-panel">
     <h2 style="color: white;">Escribe o pega tu guion</h2>
     <textarea id="script-input">Hola a todos, bienvenidos a este nuevo video. Hoy vamos a compartir tres claves prácticas que puedes aplicar desde hoy mismo.</textarea>
     <button class="main-btn btn-primary" onclick="saveScript()">Listo, abrir cámara</button>
   </div>
-
   <script>
-    const video = document.getElementById('camera');
-    const scriptDisplay = document.getElementById('script-display');
-    const prompterContainer = document.getElementById('prompter-container');
-    const editorPanel = document.getElementById('editor-panel');
-    const scriptInput = document.getElementById('script-input');
-    const btnRecord = document.getElementById('btn-record');
-    const btnVoice = document.getElementById('btn-voice');
-    const statusText = document.getElementById('status');
+    const video = document.getElementById('camera'), scriptDisplay = document.getElementById('script-display'),
+          prompterBox = document.getElementById('prompter-box'), prompterContainer = document.getElementById('prompter-container'),
+          dragHandle = document.getElementById('drag-handle'), resizeHandle = document.getElementById('resize-handle'),
+          editorPanel = document.getElementById('editor-panel'), scriptInput = document.getElementById('script-input'),
+          btnRecord = document.getElementById('btn-record'), btnVoice = document.getElementById('btn-voice'),
+          statusText = document.getElementById('status');
 
-    let mediaStream = null, mediaRecorder = null, recordedChunks = [], isRecording = false;
-    let wordsArray = [], currentIndex = 0, recognition = null, isListening = false, fontSize = 26;
+    let mediaStream = null, mediaRecorder = null, recordedChunks = [], isRecording = false,
+        wordsArray = [], currentIndex = 0, recognition = null, isListening = false, fontSize = 26,
+        isDragging = false, isResizing = false, startX = 0, startY = 0, startLeft = 0, startTop = 0, startW = 0, startH = 0;
+
+    const getPos = e => e.touches ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : { x: e.clientX, y: e.clientY };
+
+    function startDrag(e) {
+      if (e.cancelable) e.preventDefault();
+      isDragging = true;
+      const p = getPos(e), r = prompterBox.getBoundingClientRect();
+      startX = p.x; startY = p.y; startLeft = r.left; startTop = r.top;
+    }
+
+    function startResize(e) {
+      e.stopPropagation();
+      if (e.cancelable) e.preventDefault();
+      isResizing = true;
+      const p = getPos(e), r = prompterBox.getBoundingClientRect();
+      startX = p.x; startY = p.y; startW = r.width; startH = r.height;
+    }
+
+    function onMove(e) {
+      if (!isDragging && !isResizing) return;
+      if (e.cancelable) e.preventDefault();
+      const p = getPos(e);
+      if (isDragging) {
+        prompterBox.style.left = Math.max(0, Math.min(window.innerWidth - prompterBox.offsetWidth, startLeft + p.x - startX)) + 'px';
+        prompterBox.style.top = Math.max(0, Math.min(window.innerHeight - prompterBox.offsetHeight, startTop + p.y - startY)) + 'px';
+      }
+      if (isResizing) {
+        prompterBox.style.width = Math.max(220, Math.min(window.innerWidth - prompterBox.offsetLeft, startW + p.x - startX)) + 'px';
+        prompterBox.style.height = Math.max(120, Math.min(window.innerHeight - prompterBox.offsetTop, startH + p.y - startY)) + 'px';
+      }
+    }
+
+    const stopMove = () => { isDragging = false; isResizing = false; };
+    dragHandle.addEventListener('mousedown', startDrag);
+    dragHandle.addEventListener('touchstart', startDrag, { passive: false });
+    resizeHandle.addEventListener('mousedown', startResize);
+    resizeHandle.addEventListener('touchstart', startResize, { passive: false });
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('mouseup', stopMove);
+    window.addEventListener('touchend', stopMove);
 
     function changeFont(d) {
       fontSize = Math.max(18, Math.min(44, fontSize + d));
@@ -77,10 +126,7 @@
     async function startCamera() {
       statusText.textContent = 'Pidiendo permiso de cámara...';
       try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user' },
-          audio: true
-        });
+        mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
         video.srcObject = mediaStream;
         await video.play();
         statusText.textContent = '🟢 Cámara lista';
@@ -98,9 +144,8 @@
         mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
         mediaRecorder.onstop = () => {
           const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType });
-          const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = url;
+          a.href = URL.createObjectURL(blob);
           a.download = 'video-' + Date.now() + '.webm';
           a.click();
           statusText.textContent = '✅ Video guardado';
@@ -120,9 +165,7 @@
       }
     }
 
-    function normalize(w) {
-      return w.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9ñ]/g, "");
-    }
+    const normalize = w => w.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9ñ]/g, "");
 
     function loadScript(text) {
       scriptDisplay.innerHTML = '';
@@ -158,16 +201,12 @@
       recognition.onstart = () => { isListening = true; btnVoice.textContent = '⏸ Voz'; };
       recognition.onresult = e => {
         let txt = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) txt += e.results[i][0].transcript + ' ';
+        for (let i = e.resultIndex; i < e.results.length; i++) txt += e.results[i].transcript + ' ';
         const spoken = txt.trim().split(/\s+/).map(normalize).filter(Boolean);
         if (!spoken.length) return;
         const last = spoken[spoken.length - 1];
         for (let i = currentIndex; i < Math.min(currentIndex + 8, wordsArray.length); i++) {
-          if (wordsArray[i].clean === last && last.length > 1) {
-            currentIndex = i + 1;
-            highlight();
-            break;
-          }
+          if (wordsArray[i].clean === last && last.length > 1) { currentIndex = i + 1; highlight(); break; }
         }
       };
       recognition.onend = () => { if (isListening) try { recognition.start(); } catch(e){} else btnVoice.textContent = '🎤 Voz'; };
@@ -183,4 +222,3 @@
   </script>
 </body>
 </html>
-
