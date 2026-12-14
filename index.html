@@ -131,15 +131,13 @@
 
     let mediaStream = null, mediaRecorder = null, recordedChunks = [], isRecording = false;
     let wordsArray = [], currentIndex = 0, recognition = null, isListening = false, fontSize = 26;
-
     let isDragging = false, isResizing = false;
     let startX = 0, startY = 0, startLeft = 0, startTop = 0, startWidth = 0, startHeight = 0;
 
     function getClientCoords(e) {
-      if (e.touches && e.touches.length > 0) {
-        return { x: e.touches[0].clientX, y: e.touches[0].clientY };
-      }
-      return { x: e.clientX, y: e.clientY };
+      return (e.touches && e.touches.length > 0)
+        ? { x: e.touches[0].clientX, y: e.touches[0].clientY }
+        : { x: e.clientX, y: e.clientY };
     }
 
     function startDrag(e) {
@@ -147,10 +145,8 @@
       isDragging = true;
       const coords = getClientCoords(e);
       const rect = prompterBox.getBoundingClientRect();
-      startX = coords.x;
-      startY = coords.y;
-      startLeft = rect.left;
-      startTop = rect.top;
+      startX = coords.x; startY = coords.y;
+      startLeft = rect.left; startTop = rect.top;
     }
 
     function startResize(e) {
@@ -159,62 +155,38 @@
       isResizing = true;
       const coords = getClientCoords(e);
       const rect = prompterBox.getBoundingClientRect();
-      startX = coords.x;
-      startY = coords.y;
-      startWidth = rect.width;
-      startHeight = rect.height;
+      startX = coords.x; startY = coords.y;
+      startWidth = rect.width; startHeight = rect.height;
     }
 
     function onMove(e) {
       if (!isDragging && !isResizing) return;
       if (e.cancelable) e.preventDefault();
       const coords = getClientCoords(e);
-
       if (isDragging) {
-        let newLeft = startLeft + (coords.x - startX);
-        let newTop = startTop + (coords.y - startY);
-        newLeft = Math.max(0, Math.min(window.innerWidth - prompterBox.offsetWidth, newLeft));
-        newTop = Math.max(0, Math.min(window.innerHeight - prompterBox.offsetHeight, newTop));
+        let newLeft = Math.max(0, Math.min(window.innerWidth - prompterBox.offsetWidth, startLeft + (coords.x - startX)));
+        let newTop = Math.max(0, Math.min(window.innerHeight - prompterBox.offsetHeight, startTop + (coords.y - startY)));
         prompterBox.style.left = newLeft + 'px';
         prompterBox.style.top = newTop + 'px';
       }
-
       if (isResizing) {
-        let newWidth = startWidth + (coords.x - startX);
-        let newHeight = startHeight + (coords.y - startY);
-        newWidth = Math.max(220, Math.min(window.innerWidth - prompterBox.offsetLeft, newWidth));
-        newHeight = Math.max(120, Math.min(window.innerHeight - prompterBox.offsetTop, newHeight));
+        let newWidth = Math.max(220, Math.min(window.innerWidth - prompterBox.offsetLeft, startWidth + (coords.x - startX)));
+        let newHeight = Math.max(120, Math.min(window.innerHeight - prompterBox.offsetTop, startHeight + (coords.y - startY)));
         prompterBox.style.width = newWidth + 'px';
         prompterBox.style.height = newHeight + 'px';
       }
     }
 
-    function stopAction() {
-      isDragging = false;
-      isResizing = false;
-    }
+    function stopAction() { isDragging = false; isResizing = false; }
 
     dragHandle.addEventListener('mousedown', startDrag);
     dragHandle.addEventListener('touchstart', startDrag, { passive: false });
-
     resizeHandle.addEventListener('mousedown', startResize);
     resizeHandle.addEventListener('touchstart', startResize, { passive: false });
-
     window.addEventListener('mousemove', onMove);
     window.addEventListener('touchmove', onMove, { passive: false });
-
     window.addEventListener('mouseup', stopAction);
     window.addEventListener('touchend', stopAction);
-
-    window.addEventListener('resize', () => {
-      const rect = prompterBox.getBoundingClientRect();
-      if (rect.right > window.innerWidth) {
-        prompterBox.style.left = Math.max(0, window.innerWidth - rect.width) + 'px';
-      }
-      if (rect.bottom > window.innerHeight) {
-        prompterBox.style.top = Math.max(0, window.innerHeight - rect.height) + 'px';
-      }
-    });
 
     function changeFont(d) {
       fontSize = Math.max(18, Math.min(44, fontSize + d));
@@ -224,16 +196,13 @@
     async function startCamera() {
       statusText.textContent = 'Pidiendo permiso de cámara...';
       try {
-        mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user' },
-          audio: true
-        });
+        mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: true });
         video.srcObject = mediaStream;
         await video.play();
         statusText.textContent = '🟢 Cámara lista';
       } catch (err) {
         statusText.textContent = '❌ Error: ' + err.name;
-        alert('No se pudo abrir la cámara (' + err.name + '). Asegúrate de abrir la página desde un enlace HTTPS (como GitHub Pages) y permitir el acceso.');
+        alert('No se pudo abrir la cámara (' + err.name + '). Verifica que otra pestaña o app no la esté usando y permite el acceso.');
       }
     }
 
@@ -245,6 +214,25 @@
         mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
         mediaRecorder.onstop = () => {
           const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType });
-          const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
-          a.href = url;
+          a.href = URL.createObjectURL(blob);
+          a.download = 'video-' + Date.now() + '.webm';
+          a.click();
+          statusText.textContent = '✅ Video guardado';
+        };
+        mediaRecorder.start(1000);
+        isRecording = true;
+        btnRecord.textContent = '⏹ Detener';
+        btnRecord.className = 'main-btn btn-stop';
+        statusText.textContent = '🔴 Grabando...';
+        if (!isListening) startListening();
+      } else {
+        mediaRecorder.stop();
+        isRecording = false;
+        btnRecord.textContent = '🔴 Grabar + Voz';
+        btnRecord.className = 'main-btn btn-rec';
+        if (isListening) stopListening();
+      }
+    }
+
+    function normalize(w) {
