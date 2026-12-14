@@ -43,19 +43,28 @@
       color: #000; font-size: 14px; font-weight: bold;
       box-shadow: 0 2px 6px rgba(0,0,0,0.6); user-select: none;
     }
+    #countdown-overlay {
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      display: none; align-items: center; justify-content: center;
+      font-size: 110px; font-weight: bold; color: #ffeb3b;
+      text-shadow: 0 4px 20px rgba(0,0,0,0.9); z-index: 9; pointer-events: none;
+    }
   </style>
 </head>
 <body>
 
   <div id="top-bar">
     <div id="status">Esperando guion...</div>
-    <div>
+    <div style="display: flex; gap: 4px;">
+      <button class="btn-mini" onclick="changeOpacity(-0.15)" title="Más transparente">🌓-</button>
+      <button class="btn-mini" onclick="changeOpacity(0.15)" title="Más oscuro">🌓+</button>
       <button class="btn-mini" onclick="changeFont(-2)">A-</button>
       <button class="btn-mini" onclick="changeFont(2)">A+</button>
     </div>
   </div>
 
   <video id="camera" autoplay playsinline muted></video>
+  <div id="countdown-overlay">3</div>
 
   <div id="prompter-container">
     <div id="drag-handle">✥ Arrastrar marco</div>
@@ -88,10 +97,17 @@
 
     let mediaStream = null, mediaRecorder = null, recordedChunks = [], isRecording = false;
     let wordsArray = [], currentIndex = 0, recognition = null, isListening = false, fontSize = 26;
+    let bgOpacity = 0.45, isCountingDown = false;
 
     function changeFont(d) {
       fontSize = Math.max(18, Math.min(44, fontSize + d));
       scriptDisplay.style.fontSize = fontSize + 'px';
+    }
+
+    function changeOpacity(d) {
+      bgOpacity = Math.max(0.05, Math.min(0.95, +(bgOpacity + d).toFixed(2)));
+      prompterContainer.style.background = `rgba(0, 0, 0, ${bgOpacity})`;
+      localStorage.setItem('tp_opacity', bgOpacity);
     }
 
     async function startCamera() {
@@ -109,27 +125,61 @@
         alert('No se pudo abrir la cámara (' + err.name + '). Asegúrate de abrir la página desde un enlace HTTPS (como GitHub Pages) y permitir el acceso.');
       }
     }
+    function getBestMp4Mime() {
+      const types = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=h264,aac', 'video/mp4'];
+      for (const t of types) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(t)) return t;
+      }
+      return '';
+    }
+
+    function beginActualRecording() {
+      recordedChunks = [];
+      const mp4Mime = getBestMp4Mime();
+      const options = mp4Mime ? { mimeType: mp4Mime } : {};
+      mediaRecorder = new MediaRecorder(mediaStream, options);
+      const isMp4 = (mediaRecorder.mimeType || '').includes('mp4');
+      const ext = isMp4 ? 'mp4' : 'webm';
+
+      mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType || 'video/mp4' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'video-' + Date.now() + '.' + ext;
+        a.click();
+        statusText.textContent = '✅ Video guardado (.' + ext + ')';
+      };
+      mediaRecorder.start(1000);
+      isRecording = true;
+      btnRecord.textContent = '⏹ Detener';
+      btnRecord.className = 'main-btn btn-stop';
+      statusText.textContent = '🔴 Grabando...';
+      if (!isListening) startListening();
+    }
+
     function toggleRecording() {
       if (!mediaStream) { startCamera(); return; }
+      if (isCountingDown) return;
       if (!isRecording) {
-        recordedChunks = [];
-        mediaRecorder = new MediaRecorder(mediaStream);
-        mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
-        mediaRecorder.onstop = () => {
-          const blob = new Blob(recordedChunks, { type: mediaRecorder.mimeType });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'video-' + Date.now() + '.webm';
-          a.click();
-          statusText.textContent = '✅ Video guardado';
-        };
-        mediaRecorder.start(1000);
-        isRecording = true;
-        btnRecord.textContent = '⏹ Detener';
-        btnRecord.className = 'main-btn btn-stop';
-        statusText.textContent = '🔴 Grabando...';
-        if (!isListening) startListening();
+        isCountingDown = true;
+        const overlay = document.getElementById('countdown-overlay');
+        let count = 3;
+        overlay.textContent = count;
+        overlay.style.display = 'flex';
+        statusText.textContent = '⏳ Preparando...';
+        const timer = setInterval(() => {
+          count--;
+          if (count > 0) {
+            overlay.textContent = count;
+          } else {
+            clearInterval(timer);
+            overlay.style.display = 'none';
+            isCountingDown = false;
+            beginActualRecording();
+          }
+        }, 1000);
       } else {
         mediaRecorder.stop();
         isRecording = false;
@@ -204,6 +254,32 @@
     const resizeHandle = document.getElementById('resize-handle');
     let actionMode = null, startX = 0, startY = 0, initLeft = 0, initTop = 0, initW = 0, initH = 0;
 
+    function saveBoxState() {
+      const rect = prompterContainer.getBoundingClientRect();
+      localStorage.setItem('tp_box', JSON.stringify({
+        left: rect.left, top: rect.top, width: rect.width, height: rect.height
+      }));
+    }
+
+    function restorePreferences() {
+      const savedOp = localStorage.getItem('tp_opacity');
+      if (savedOp !== null) {
+        bgOpacity = parseFloat(savedOp);
+        prompterContainer.style.background = `rgba(0, 0, 0, ${bgOpacity})`;
+      }
+      const savedBox = localStorage.getItem('tp_box');
+      if (savedBox) {
+        try {
+          const b = JSON.parse(savedBox);
+          prompterContainer.style.right = 'auto';
+          prompterContainer.style.left = Math.max(0, Math.min(window.innerWidth - 180, b.left)) + 'px';
+          prompterContainer.style.top = Math.max(0, Math.min(window.innerHeight - 100, b.top)) + 'px';
+          prompterContainer.style.width = Math.min(window.innerWidth, b.width) + 'px';
+          prompterContainer.style.height = Math.min(window.innerHeight, b.height) + 'px';
+        } catch(e) {}
+      }
+    }
+
     function syncResizeHandle() {
       const rect = prompterContainer.getBoundingClientRect();
       resizeHandle.style.left = (rect.right - 14) + 'px';
@@ -250,7 +326,10 @@
       syncResizeHandle();
     }
 
-    function endAction() { actionMode = null; }
+    function endAction() {
+      if (actionMode) saveBoxState();
+      actionMode = null;
+    }
 
     dragHandle.addEventListener('mousedown', e => startAction(e, 'drag'));
     dragHandle.addEventListener('touchstart', e => startAction(e, 'drag'), { passive: false });
@@ -264,9 +343,10 @@
     window.addEventListener('resize', syncResizeHandle);
 
     const origSave = saveScript;
-    saveScript = function() { origSave(); syncResizeHandle(); };
+    saveScript = function() { origSave(); restorePreferences(); syncResizeHandle(); };
     const origOpen = openEditor;
     openEditor = function() { origOpen(); syncResizeHandle(); };
+    restorePreferences();
     syncResizeHandle();
   </script>
 </body>
